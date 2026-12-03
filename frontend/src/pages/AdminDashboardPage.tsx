@@ -5,16 +5,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 /* ------------------------------------------------------------------ */
-/* Types                                                              */
+/* Domain types — mirror the DB schema                                */
 /* ------------------------------------------------------------------ */
-type Trend = "up" | "down" | "flat";
+type Level = "beginner" | "intermediate" | "advanced";
+type Goal = "lose_weight" | "build_muscle" | "stay_fit";
+type ExerciseModule = "standard_action" | "muscle_activation" | "error_harm";
+type Severity = "mild" | "moderate" | "severe";
 
-interface Stat {
+interface DashboardStat {
   key: string;
   label: string;
   value: number;
-  delta: number; // percent change vs previous period
-  trend: Trend;
+  unit?: string;
+  delta: number;
+  trend: "up" | "down" | "flat";
   color: string;
   href: string;
 }
@@ -24,25 +28,27 @@ interface SeriesPoint {
   value: number;
 }
 
-interface ActivityItem {
-  id: string;
-  actor: string;
-  action: string;
-  target: string;
-  time: string;
-}
-
 interface Distribution {
   label: string;
   value: number;
-  color: string;
+  hex: string;
+  className: string;
+}
+
+type ActivityKind = "workout" | "correction" | "feedback" | "signup";
+
+interface ActivityItem {
+  id: string;
+  kind: ActivityKind;
+  text: string;
+  time: string;
 }
 
 interface DashboardData {
-  stats: Stat[];
-  registrations: SeriesPoint[];
-  corrections: SeriesPoint[];
-  knowledgeDistribution: Distribution[];
+  stats: DashboardStat[];
+  signups: SeriesPoint[];
+  workouts: SeriesPoint[];
+  modules: Distribution[];
   activities: ActivityItem[];
   updatedAt: string;
 }
@@ -50,23 +56,50 @@ interface DashboardData {
 type Range = "7d" | "30d" | "90d";
 
 const RANGE_LABELS: Record<Range, string> = {
-  "7d": "7 天",
-  "30d": "30 天",
-  "90d": "90 天",
+  "7d": "近 7 天",
+  "30d": "近 30 天",
+  "90d": "近 90 天",
+};
+
+const MODULE_LABELS: Record<ExerciseModule, string> = {
+  standard_action: "标准动作",
+  muscle_activation: "肌肉激活",
+  error_harm: "错误危害",
+};
+
+const KIND_DOT: Record<ActivityKind, string> = {
+  workout: "bg-green-400",
+  correction: "bg-brand-400",
+  feedback: "bg-yellow-400",
+  signup: "bg-blue-400",
 };
 
 /* ------------------------------------------------------------------ */
-/* Mock data fetcher (replace with real API)                          */
+/* Mock API (replace with real endpoints)                             */
 /* ------------------------------------------------------------------ */
 async function fetchDashboardData(range: Range): Promise<DashboardData> {
-  // TODO(#11): replace with actual API call, e.g.
-  // const res = await fetch(`/api/admin/dashboard?range=${range}`);
-  // if (!res.ok) throw new Error("Failed to load dashboard");
+  // TODO(#11): const res = await fetch(`/api/admin/dashboard?range=${range}`);
+  // if (!res.ok) throw new Error("加载仪表盘数据失败");
   // return res.json();
 
   await new Promise((r) => setTimeout(r, 500));
 
-  const multiplier = range === "7d" ? 1 : range === "30d" ? 3 : 7;
+  const labels =
+    range === "7d"
+      ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+      : range === "30d"
+      ? ["第1周", "第2周", "第3周", "第4周"]
+      : ["4月", "5月", "6月"];
+
+  const signupsBase =
+    range === "7d" ? [12, 18, 9, 22, 16, 25, 14]
+    : range === "30d" ? [86, 102, 94, 121]
+    : [312, 368, 401];
+
+  const workoutsBase =
+    range === "7d" ? [40, 52, 38, 61, 55, 70, 48]
+    : range === "30d" ? [280, 312, 296, 341]
+    : [1024, 1180, 1266];
 
   return {
     stats: [
@@ -80,76 +113,45 @@ async function fetchDashboardData(range: Range): Promise<DashboardData> {
         href: "/admin/users",
       },
       {
-        key: "active",
-        label: "活跃用户",
-        value: 342,
-        delta: 1.8,
+        key: "workouts",
+        label: "训练记录",
+        value: workoutsBase.reduce((s, v) => s + v, 0),
+        delta: 8.1,
         trend: "up",
         color: "text-green-500",
-        href: "/admin/users?filter=active",
+        href: "/admin/workouts",
       },
       {
         key: "corrections",
-        label: "纠错记录",
-        value: 89,
-        delta: -2.1,
+        label: "姿势纠正",
+        value: 213,
+        delta: -1.4,
         trend: "down",
         color: "text-brand-500",
         href: "/admin/corrections",
       },
       {
-        key: "knowledge",
-        label: "知识条目",
-        value: 512,
-        delta: 0,
-        trend: "flat",
+        key: "exercises",
+        label: "标准动作",
+        value: 156,
+        delta: 2.0,
+        trend: "up",
         color: "text-purple-500",
-        href: "/admin/knowledge",
+        href: "/admin/exercises",
       },
     ],
-    registrations: Array.from({ length: 7 }, (_, i) => ({
-      label: `W${i + 1}`,
-      value: Math.round((20 + Math.sin(i) * 8 + Math.random() * 10) * multiplier),
-    })),
-    corrections: Array.from({ length: 7 }, (_, i) => ({
-      label: `W${i + 1}`,
-      value: Math.round((10 + Math.cos(i) * 4 + Math.random() * 6) * multiplier),
-    })),
-    knowledgeDistribution: [
-      { label: "政策法规", value: 180, color: "bg-blue-500" },
-      { label: "业务流程", value: 145, color: "bg-green-500" },
-      { label: "常见问题", value: 120, color: "bg-brand-500" },
-      { label: "其他", value: 67, color: "bg-purple-500" },
+    signups: labels.map((label, i) => ({ label, value: signupsBase[i] ?? 0 })),
+    workouts: labels.map((label, i) => ({ label, value: workoutsBase[i] ?? 0 })),
+    modules: [
+      { label: MODULE_LABELS.standard_action, value: 68, hex: "#3b82f6", className: "bg-blue-500" },
+      { label: MODULE_LABELS.muscle_activation, value: 52, hex: "#22c55e", className: "bg-green-500" },
+      { label: MODULE_LABELS.error_harm, value: 36, hex: "#ef4444", className: "bg-red-500" },
     ],
     activities: [
-      {
-        id: "a1",
-        actor: "张明",
-        action: "更新了",
-        target: "知识条目 #512",
-        time: "2 分钟前",
-      },
-      {
-        id: "a2",
-        actor: "李华",
-        action: "提交了纠错",
-        target: "词条 #231",
-        time: "15 分钟前",
-      },
-      {
-        id: "a3",
-        actor: "系统",
-        action: "自动备份完成，共",
-        target: "512 条",
-        time: "1 小时前",
-      },
-      {
-        id: "a4",
-        actor: "王芳",
-        action: "新增用户",
-        target: "zhangwei@example.com",
-        time: "3 小时前",
-      },
+      { id: "a1", kind: "workout", text: "张明 完成了「胸+三头」训练，用时 45 分钟", time: "2 分钟前" },
+      { id: "a2", kind: "correction", text: "李华 提交了姿势纠正，发现 2 处中等问题", time: "15 分钟前" },
+      { id: "a3", kind: "feedback", text: "王芳 反馈：动作示范视频加载较慢", time: "1 小时前" },
+      { id: "a4", kind: "signup", text: "新用户 陈静 注册（目标：stay_fit）", time: "3 小时前" },
     ],
     updatedAt: new Date().toLocaleString("zh-CN"),
   };
@@ -158,14 +160,10 @@ async function fetchDashboardData(range: Range): Promise<DashboardData> {
 /* ------------------------------------------------------------------ */
 /* Sub-components                                                     */
 /* ------------------------------------------------------------------ */
-function StatCard({ stat, loading }: { stat: Stat; loading: boolean }) {
+function StatCard({ stat, loading }: { stat: DashboardStat; loading: boolean }) {
   const trendIcon = stat.trend === "up" ? "▲" : stat.trend === "down" ? "▼" : "—";
   const trendColor =
-    stat.trend === "up"
-      ? "text-green-600"
-      : stat.trend === "down"
-      ? "text-red-600"
-      : "text-gray-400";
+    stat.trend === "up" ? "text-green-600" : stat.trend === "down" ? "text-red-600" : "text-gray-400";
 
   return (
     <a
@@ -191,16 +189,7 @@ function StatCard({ stat, loading }: { stat: Stat; loading: boolean }) {
   );
 }
 
-/** 简单条形图（无外部依赖） */
-function BarChart({
-  title,
-  data,
-  color = "bg-blue-500",
-}: {
-  title: string;
-  data: SeriesPoint[];
-  color?: string;
-}) {
+function BarChart({ title, data, color = "bg-blue-500" }: { title: string; data: SeriesPoint[]; color?: string }) {
   const max = Math.max(...data.map((d) => d.value), 1);
   return (
     <section className="bg-white rounded-lg p-4 shadow-sm" aria-label={title}>
@@ -223,7 +212,6 @@ function BarChart({
   );
 }
 
-/** 折线图（SVG 实现） */
 function LineChart({ title, data, color = "#3b82f6" }: { title: string; data: SeriesPoint[]; color?: string }) {
   const width = 240;
   const height = 96;
@@ -237,19 +225,13 @@ function LineChart({ title, data, color = "#3b82f6" }: { title: string; data: Se
     const y = height - padding - ((d.value - min) / span) * (height - padding * 2);
     return { x, y, ...d };
   });
-
   const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
   const area = `${path} L${points[points.length - 1]?.x ?? 0},${height - padding} L${points[0]?.x ?? 0},${height - padding} Z`;
 
   return (
     <section className="bg-white rounded-lg p-4 shadow-sm" aria-label={title}>
       <h2 className="text-sm font-semibold text-gray-700 mb-3">{title}</h2>
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-24"
-        role="img"
-        aria-label={`${title} 折线图`}
-      >
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-24" role="img" aria-label={`${title} 折线图`}>
         <path d={area} fill={color} fillOpacity={0.15} />
         <path d={path} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         {points.map((p) => (
@@ -260,16 +242,13 @@ function LineChart({ title, data, color = "#3b82f6" }: { title: string; data: Se
       </svg>
       <div className="flex justify-between mt-1">
         {data.map((d) => (
-          <span key={d.label} className="text-[10px] text-gray-400">
-            {d.label}
-          </span>
+          <span key={d.label} className="text-[10px] text-gray-400">{d.label}</span>
         ))}
       </div>
     </section>
   );
 }
 
-/** 环形分布（CSS conic-gradient 实现） */
 function DonutChart({ title, data }: { title: string; data: Distribution[] }) {
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
   let acc = 0;
@@ -278,14 +257,7 @@ function DonutChart({ title, data }: { title: string; data: Distribution[] }) {
       const start = (acc / total) * 100;
       acc += d.value;
       const end = (acc / total) * 100;
-      const hex = d.color.includes("blue")
-        ? "#3b82f6"
-        : d.color.includes("green")
-        ? "#22c55e"
-        : d.color.includes("purple")
-        ? "#a855f7"
-        : "#6b7280";
-      return `${hex} ${start}% ${end}%`;
+      return `${d.hex} ${start}% ${end}%`;
     })
     .join(", ");
 
@@ -306,7 +278,7 @@ function DonutChart({ title, data }: { title: string; data: Distribution[] }) {
         <ul className="space-y-1 text-xs">
           {data.map((d) => (
             <li key={d.label} className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-sm ${d.color}`} />
+              <span className={`w-2.5 h-2.5 rounded-sm ${d.className}`} />
               <span className="text-gray-600">{d.label}</span>
               <span className="text-gray-400 ml-auto">{d.value}</span>
             </li>
@@ -324,12 +296,9 @@ function ActivityFeed({ items }: { items: ActivityItem[] }) {
       <ul className="space-y-3">
         {items.map((it) => (
           <li key={it.id} className="flex items-start gap-2 text-xs">
-            <span className="mt-1 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
+            <span className={`mt-1 w-1.5 h-1.5 rounded-full shrink-0 ${KIND_DOT[it.kind]}`} />
             <div className="min-w-0">
-              <p className="text-gray-700">
-                <span className="font-medium">{it.actor}</span> {it.action}{" "}
-                <span className="font-medium text-blue-600">{it.target}</span>
-              </p>
+              <p className="text-gray-700">{it.text}</p>
               <p className="text-gray-400">{it.time}</p>
             </div>
           </li>
@@ -348,56 +317,47 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (r: Range) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchDashboardData(r);
-        setData(res);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "未知错误");
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  const load = useCallback(async (r: Range) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchDashboardData(r);
+      setData(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "未知错误");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     void load(range);
   }, [range, load]);
 
   const totals = useMemo(() => {
-    if (!data) return { reg: 0, corr: 0 };
+    if (!data) return { reg: 0, workout: 0 };
     return {
-      reg: data.registrations.reduce((s, p) => s + p.value, 0),
-      corr: data.corrections.reduce((s, p) => s + p.value, 0),
+      reg: data.signups.reduce((s, p) => s + p.value, 0),
+      workout: data.workouts.reduce((s, p) => s + p.value, 0),
     };
   }, [data]);
 
   return (
     <div className="page-container">
       <header className="bg-gray-900 text-white px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
-        <a href="/" className="text-white" aria-label="返回首页">
-          &larr;
-        </a>
-        <h1 className="font-semibold">系统仪表盘</h1>
+        <a href="/" className="text-white" aria-label="返回首页">&larr;</a>
+        <h1 className="font-semibold">System Dashboard</h1>
         <div className="ml-auto flex items-center gap-2">
-          <label className="sr-only" htmlFor="range-select">
-            时间范围
-          </label>
+          <label className="sr-only" htmlFor="range-select">时间范围</label>
           <select
             id="range-select"
             value={range}
             onChange={(e) => setRange(e.target.value as Range)}
-            className="text-xs text-white bg-gray-800 rounded px-2 py-1 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
             disabled={loading}
+            className="text-xs text-white bg-gray-800 rounded px-2 py-1 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
             {(Object.keys(RANGE_LABELS) as Range[]).map((r) => (
-              <option key={r} value={r}>
-                {RANGE_LABELS[r]}
-              </option>
+              <option key={r} value={r}>{RANGE_LABELS[r]}</option>
             ))}
           </select>
           <button
@@ -414,67 +374,36 @@ export default function AdminDashboardPage() {
 
       <div className="p-4 space-y-4">
         {error && (
-          <div
-            role="alert"
-            className="bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm flex items-center justify-between"
-          >
+          <div role="alert" className="bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm flex items-center justify-between">
             <span>加载失败：{error}</span>
-            <button
-              type="button"
-              onClick={() => load(range)}
-              className="underline text-red-700"
-            >
-              重试
-            </button>
+            <button type="button" onClick={() => load(range)} className="underline text-red-700">重试</button>
           </div>
         )}
 
-        {/* Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(data?.stats ?? Array.from({ length: 4 })).map((s, i) =>
-            s ? (
-              <StatCard key={(s as Stat).key} stat={s as Stat} loading={loading} />
-            ) : (
-              <div
-                key={i}
-                className="bg-white rounded-lg p-3 shadow-sm animate-pulse h-20"
-                aria-hidden
-              />
-            )
-          )}
+          {data
+            ? data.stats.map((s) => <StatCard key={s.key} stat={s} loading={loading} />)
+            : Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="bg-white rounded-lg p-3 shadow-sm animate-pulse h-20" aria-hidden />
+              ))}
         </div>
 
-        {/* Charts */}
         {data && !loading ? (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <BarChart
-                title={`新注册用户（${RANGE_LABELS[range]}，共 ${totals.reg}）`}
-                data={data.registrations}
-                color="bg-blue-500"
-              />
-              <LineChart
-                title={`纠错提交量（${RANGE_LABELS[range]}，共 ${totals.corr}）`}
-                data={data.corrections}
-                color="#f97316"
-              />
+              <BarChart title={`新增用户（${RANGE_LABELS[range]}，共 ${totals.reg}）`} data={data.signups} color="bg-blue-500" />
+              <LineChart title={`训练完成量（${RANGE_LABELS[range]}，共 ${totals.workout}）`} data={data.workouts} color="#22c55e" />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <DonutChart title="知识库分类分布" data={data.knowledgeDistribution} />
+              <DonutChart title="动作库模块分布" data={data.modules} />
               <ActivityFeed items={data.activities} />
             </div>
-            <p className="text-center text-[11px] text-gray-400">
-              最近更新：{data.updatedAt}
-            </p>
+            <p className="text-center text-[11px] text-gray-400">最近更新：{data.updatedAt}</p>
           </>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="bg-white rounded-lg p-4 shadow-sm animate-pulse h-40"
-                aria-hidden
-              />
+              <div key={i} className="bg-white rounded-lg p-4 shadow-sm animate-pulse h-40" aria-hidden />
             ))}
           </div>
         )}
