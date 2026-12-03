@@ -257,8 +257,8 @@ export default function AdminExercisesPage() {
   };
 
   return (
-    <div className="page-container">
-      <header className="bg-gray-900 text-white px-3 py-2.5 flex items-center gap-2 sticky top-0 z-10">
+      <div className="admin-container">
+        <header className="admin-header">
         <a href="/" className="text-white text-lg leading-none" aria-label="返回首页">&larr;</a>
         <h1 className="font-semibold text-sm">Exercise Library</h1>
         <button type="button" onClick={() => { setEditing(null); setModal(true); }}
