@@ -382,8 +382,8 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="page-container">
-      <header className="bg-gray-900 text-white px-4 py-3 flex items-center gap-3 sticky top-0 z-10">
+    <div className="admin-container">
+      <header className="admin-header">
         <a href="/" className="text-white" aria-label="返回首页">&larr;</a>
         <h1 className="font-semibold">User Management</h1>
         <span className="ml-auto text-xs text-gray-300" aria-live="polite">
