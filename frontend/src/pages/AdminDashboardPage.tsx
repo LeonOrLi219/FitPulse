@@ -224,8 +224,8 @@ export default function AdminDashboardPage() {
   }), [data]);
 
   return (
-    <div className="page-container">
-      <header className="bg-gray-900 text-white px-3 py-2.5 flex items-center gap-2 sticky top-0 z-10">
+       <div className="admin-container">
+        <header className="admin-header">
         <a href="/" className="text-white text-lg leading-none" aria-label="返回首页">&larr;</a>
         <h1 className="font-semibold text-sm">System Dashboard</h1>
         <div className="ml-auto flex items-center gap-1">
